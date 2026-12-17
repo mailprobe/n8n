@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4 (2026-12-17)
+
+- The node calls the MailProbe API at its own address, `https://api.mailprobe.dev`. The previous address, `https://mailprobe.dev/api/v1`, keeps working: nothing changes for a workflow, and a credential needs no change.
+
 ## 1.0.3 (2026-11-02)
 
 - The repository moved to the MailProbe organization: [github.com/mailprobe/n8n](https://github.com/mailprobe/n8n). The package, the credential and the node link there for their documentation; the old address redirects.
