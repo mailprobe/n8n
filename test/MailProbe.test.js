@@ -83,7 +83,7 @@ test('calls the documented endpoint with the node user agent', async () => {
 	const { credentialType, options } = calls[0];
 	assert.equal(credentialType, 'mailProbeApi');
 	assert.equal(options.method, 'POST');
-	assert.equal(options.url, 'https://mailprobe.dev/api/v1/verify');
+	assert.equal(options.url, 'https://api.mailprobe.dev/v1/verify');
 	assert.deepEqual(options.body, { emails: ['a@example.com'] });
 	assert.equal(options.headers['User-Agent'], `n8n-nodes-mailprobe/${version}`);
 	assert.equal(options.json, true);
@@ -243,7 +243,7 @@ test('returns the credit balance for each input item', async () => {
 
 	assert.equal(calls.length, 2);
 	assert.equal(calls[0].options.method, 'GET');
-	assert.equal(calls[0].options.url, 'https://mailprobe.dev/api/v1/credits');
+	assert.equal(calls[0].options.url, 'https://api.mailprobe.dev/v1/credits');
 	assert.deepEqual(
 		output.map((item) => item.json),
 		[{ credits: 847 }, { credits: 847 }],

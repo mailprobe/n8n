@@ -12,9 +12,9 @@ import { NodeApiError, NodeConnectionTypes, NodeOperationError, sleep } from 'n8
 
 import { version } from '../../package.json';
 
-const BASE_URL = 'https://mailprobe.dev';
+const BASE_URL = 'https://api.mailprobe.dev';
 
-// POST /api/v1/verify accepts up to 20 addresses per request.
+// POST /v1/verify accepts up to 20 addresses per request.
 const MAX_EMAILS_PER_REQUEST = 20;
 
 // The API allows 60 requests per minute per key and answers 429 with a Retry-After header.
@@ -246,7 +246,7 @@ export class MailProbe implements INodeType {
 			for (let i = 0; i < items.length; i++) {
 				let response: FullResponse;
 				try {
-					response = await mailProbeRequest.call(this, 'GET', '/api/v1/credits');
+					response = await mailProbeRequest.call(this, 'GET', '/v1/credits');
 				} catch (error) {
 					fail(i, new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i }));
 					continue;
@@ -294,7 +294,7 @@ export class MailProbe implements INodeType {
 
 				let response: FullResponse;
 				try {
-					response = await mailProbeRequest.call(this, 'POST', '/api/v1/verify', {
+					response = await mailProbeRequest.call(this, 'POST', '/v1/verify', {
 						emails: toSend.map((entry) => entry.email),
 					});
 				} catch (error) {

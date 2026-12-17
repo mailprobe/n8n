@@ -44,8 +44,8 @@ export class MailProbeApi implements ICredentialType {
 	// Reading the balance is free: it checks the key without spending a credit.
 	test: ICredentialTestRequest = {
 		request: {
-			baseURL: 'https://mailprobe.dev',
-			url: '/api/v1/credits',
+			baseURL: 'https://api.mailprobe.dev',
+			url: '/v1/credits',
 			method: 'GET',
 		},
 	};
