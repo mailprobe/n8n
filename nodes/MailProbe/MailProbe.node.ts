@@ -102,11 +102,92 @@ function describeError(
 	return { message: apiMessage ?? `MailProbe returned HTTP ${statusCode}` };
 }
 
+// The error, then the errors under it: n8n wraps the error of a request in its own.
+function causes(error: unknown): object[] {
+	const chain: object[] = [];
+	for (
+		let current = error;
+		typeof current === 'object' && current !== null && !chain.includes(current);
+		current = (current as { cause?: unknown }).cause
+	) {
+		chain.push(current);
+	}
+	return chain;
+}
+
+// The code of the network error under an error, such as ECONNREFUSED or ETIMEDOUT.
+function networkCode(error: unknown): string | undefined {
+	for (const current of causes(error)) {
+		const { code } = current as { code?: unknown };
+		if (typeof code === 'string' && /^E[A-Z_]+$/.test(code)) return code;
+	}
+	return undefined;
+}
+
+// A request that n8n did not send (no credential), or aborted because the run was
+// cancelled: n8n words these itself.
+function stoppedByN8n(error: unknown): boolean {
+	return causes(error).some((current) => {
+		const { code, name } = current as { code?: unknown; name?: unknown };
+		return (
+			current instanceof NodeOperationError ||
+			code === 'ERR_CANCELED' ||
+			name === 'AbortError' ||
+			name === 'CanceledError'
+		);
+	});
+}
+
+// The connection was never made: nothing reached MailProbe.
+const NOT_SENT = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH']);
+const TIMEOUTS = new Set(['ECONNABORTED', 'ETIMEDOUT', 'ESOCKETTIMEDOUT']);
+
+/** The error of a request that got no response at all. */
+function networkError(
+	this: IExecuteFunctions,
+	error: unknown,
+	itemIndex: number,
+	spends: boolean,
+): NodeApiError {
+	const code = networkCode(error);
+	let message: string;
+	let description: string;
+	if (code !== undefined && NOT_SENT.has(code)) {
+		message = 'Could not reach MailProbe';
+		description = `Check the network connection of n8n and try again.${spends ? ' Nothing was sent.' : ''}`;
+	} else {
+		message =
+			code !== undefined && TIMEOUTS.has(code)
+				? 'MailProbe did not answer in time'
+				: 'The connection to MailProbe was lost';
+		description = `${spends ? 'MailProbe may have verified some of the addresses and used credits for them. ' : ''}Try again in a moment.`;
+	}
+	// The code stays out of the error response: n8n would replace the message with its own,
+	// which for a timeout or a lost connection suggests retrying.
+	return new NodeApiError(this.getNode(), { message, network_error: code ?? null } as JsonObject, {
+		message,
+		description,
+		itemIndex,
+	});
+}
+
+interface RequestOptions {
+	/** The input item the request is for, the first of a batch. */
+	itemIndex: number;
+	/** Whether the request may spend credits. */
+	spends?: boolean;
+}
+
+/**
+ * A request to the API, retried on a rate limit. Any HTTP status comes back as a response;
+ * a request that gets none throws.
+ */
 async function mailProbeRequest(
 	this: IExecuteFunctions,
 	method: IHttpRequestMethods,
 	path: string,
-	body?: IDataObject,
+	body: IDataObject | undefined,
+	{ itemIndex, spends = false }: RequestOptions,
 ): Promise<FullResponse> {
 	const options: IHttpRequestOptions = {
 		method,
@@ -120,11 +201,19 @@ async function mailProbeRequest(
 	if (body) options.body = body;
 
 	for (let attempt = 0; ; attempt++) {
-		const response = (await this.helpers.httpRequestWithAuthentication.call(
-			this,
-			'mailProbeApi',
-			options,
-		)) as FullResponse;
+		let response: FullResponse;
+		try {
+			response = (await this.helpers.httpRequestWithAuthentication.call(
+				this,
+				'mailProbeApi',
+				options,
+			)) as FullResponse;
+		} catch (error) {
+			// Wrapping an error of n8n again gives it back unchanged.
+			if (error instanceof NodeOperationError) throw new NodeOperationError(this.getNode(), error);
+			if (stoppedByN8n(error)) throw new NodeApiError(this.getNode(), error as JsonObject);
+			throw networkError.call(this, error, itemIndex, spends);
+		}
 		if (response.statusCode !== 429 || attempt >= MAX_RATE_LIMIT_RETRIES) return response;
 		await sleep(retryAfterMs(response.headers));
 	}
@@ -226,6 +315,11 @@ export class MailProbe implements INodeType {
 			};
 		};
 
+		const asNodeError = (error: unknown, itemIndex: number): NodeError =>
+			error instanceof NodeApiError || error instanceof NodeOperationError
+				? error
+				: new NodeApiError(this.getNode(), error as JsonObject, { itemIndex });
+
 		const apiError = (response: FullResponse, itemIndex: number): NodeApiError => {
 			const body = isObject(response.body) ? response.body : {};
 			const apiMessage = typeof body.error === 'string' ? body.error : undefined;
@@ -243,12 +337,21 @@ export class MailProbe implements INodeType {
 		};
 
 		if (resource === 'account' && operation === 'getCredits') {
+			// Set once a request gets no response: the other items are not sent.
+			let unreachable: NodeError | undefined;
 			for (let i = 0; i < items.length; i++) {
+				if (unreachable) {
+					fail(i, unreachable);
+					continue;
+				}
 				let response: FullResponse;
 				try {
-					response = await mailProbeRequest.call(this, 'GET', '/v1/credits');
+					response = await mailProbeRequest.call(this, 'GET', '/v1/credits', undefined, {
+						itemIndex: i,
+					});
 				} catch (error) {
-					fail(i, new NodeApiError(this.getNode(), error as JsonObject, { itemIndex: i }));
+					unreachable = asNodeError(error, i);
+					fail(i, unreachable);
 					continue;
 				}
 				if (response.statusCode === 200 && isObject(response.body)) {
@@ -279,7 +382,7 @@ export class MailProbe implements INodeType {
 			// Set once nothing more can succeed in this run: the key is rejected, the credits are
 			// spent, the rate limit persists or MailProbe is unreachable. Remaining items get this
 			// error without another request.
-			let stopError: NodeApiError | undefined;
+			let stopError: NodeError | undefined;
 			// Domains the account may not verify with its current credits (PAID_ONLY_DOMAIN).
 			const refusedDomains = new Map<string, NodeApiError>();
 
@@ -294,15 +397,17 @@ export class MailProbe implements INodeType {
 
 				let response: FullResponse;
 				try {
-					response = await mailProbeRequest.call(this, 'POST', '/v1/verify', {
-						emails: toSend.map((entry) => entry.email),
-					});
+					response = await mailProbeRequest.call(
+						this,
+						'POST',
+						'/v1/verify',
+						{ emails: toSend.map((entry) => entry.email) },
+						{ itemIndex: toSend[0].itemIndex, spends: true },
+					);
 				} catch (error) {
 					// No HTTP response at all (network failure or timeout). Not retried: addresses
 					// MailProbe had already probed are billed, a second attempt would bill them again.
-					stopError = new NodeApiError(this.getNode(), error as JsonObject, {
-						itemIndex: toSend[0].itemIndex,
-					});
+					stopError = asNodeError(error, toSend[0].itemIndex);
 					for (const entry of toSend) fail(entry.itemIndex, stopError, { email: entry.email });
 					return;
 				}
