@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5 (2026-12-19)
+
+- When MailProbe cannot be reached, the message says whether MailProbe could not be reached, with nothing sent, did not answer in time or lost the connection, and whether credits may have been used. It replaces the message of n8n, which suggested retrying. Get Credits stops the requests for the rest of the run, as Verify already did.
+
 ## 1.0.4 (2026-12-17)
 
 - The node calls the MailProbe API at its own address, `https://api.mailprobe.dev`. The previous address, `https://mailprobe.dev/api/v1`, keeps working: nothing changes for a workflow, and a credential needs no change.
