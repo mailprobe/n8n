@@ -6,7 +6,9 @@ Official [n8n](https://n8n.io) node for [MailProbe](https://mailprobe.dev), the 
 
 ## Installation
 
-Follow the [community nodes installation guide](https://docs.n8n.io/integrations/community-nodes/installation/): in n8n, open **Settings > Community Nodes**, select **Install** and enter `n8n-nodes-mailprobe`.
+The node runs on n8n Cloud and on a self-hosted n8n: open the nodes panel, search for **MailProbe**, select it, then select **Install**. The owner or an admin of the instance does this once for everyone.
+
+A self-hosted n8n can also install the node from npm: open **Settings > Community Nodes**, select **Install** and enter `n8n-nodes-mailprobe`. See the [community nodes installation guide](https://docs.n8n.io/integrations/community-nodes/installation/).
 
 ## Operations
 
